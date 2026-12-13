@@ -40,21 +40,37 @@ b, err := bonk.Launch(
 
 ## Connect to Existing Browser
 
-Attach to a Chrome instance that's already running with `--remote-debugging-port`:
+Pass the browser-level Chrome DevTools Protocol WebSocket URL to `bonk.Connect`. For a local Chrome started with `--remote-debugging-port`, use the `webSocketDebuggerUrl` returned by `/json/version`. For hosted Chrome, use the complete `wss://` URL supplied by the browser host, including any path and query. A hosted endpoint can grant control of the browser, so read it from protected configuration and keep it out of logs.
 
 ```go
-b, err := bonk.Connect("ws://localhost:9222/devtools/browser/...")
-if err != nil {
-    log.Fatal(err)
+func checkBrowser() error {
+    endpoint := os.Getenv("CHROME_CDP_URL")
+    if endpoint == "" {
+        return errors.New("set CHROME_CDP_URL to the browser WebSocket URL")
+    }
+
+    b, err := bonk.Connect(endpoint)
+    if err != nil {
+        return errors.New("could not connect to Chrome")
+    }
+
+    ctx, err := b.NewContext()
+    if err != nil {
+        return errors.New("could not create a test context")
+    }
+    defer ctx.Close()
+
+    page, err := ctx.NewPage()
+    if err != nil {
+        return errors.New("could not create a test page")
+    }
+    return page.SetContent("<h1>Browser connection check</h1>")
 }
-defer b.Close()
 ```
 
-`Connect` accepts the same `LaunchOption` values for configuration:
+Run this check as a short-lived command. In a long-running process, reuse the connection and close each job's context when it finishes. Call `b.Close()` only when you intend to shut down the attached Chrome. The example assumes a dedicated test session that you manage separately. For a hosted example, see the [virtual browser setup guide](https://cloudbrowser.tv/virtual-browser#virtual-browser-automation).
 
-```go
-b, err := bonk.Connect(wsURL, bonk.WithLogger(slog.Default()))
-```
+`WithLogger` enables CDP logging. Use `ChromePath`, `UserDataDir`, and other process launch options with `Launch`; `Connect` attaches to the Chrome process that is already running.
 
 ## Create Contexts
 
@@ -74,6 +90,8 @@ See [Context](context.md) for context options.
 4. Sends SIGTERM, waits another 5 seconds
 5. Sends SIGKILL if still running
 6. Cleans up temporary directories
+
+Steps 3–6 apply to Chrome launched by bonk. Step 2 applies to both launched and attached browsers.
 
 ```go
 b.Close()
